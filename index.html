@@ -284,12 +284,19 @@ font-size:25px;
 }
 
 
+
+button {cursor:pointer; transition:transform .12s,filter .12s; position:relative; touch-action:manipulation;}
+button:active,button.pressed {transform:scale(.94);filter:brightness(1.25);}
+#checkBtn,#rech,#amountButton {z-index:25;pointer-events:auto;min-width:0;overflow-wrap:anywhere;}
+#newClientBtn {background:#7c3aed!important;}
+#res {overflow-wrap:anywhere;}
+#version {text-align:center;color:#cbd5e1;font-size:13px;padding:4px;}
 </style>
 
 </head>
 
 
-<body>
+<body><div id="version">KRYNICZNO FITNESS • V4.0</div>
 
 
 <audio
@@ -378,6 +385,7 @@ color:white;
 </button>
 
 
+<div style="padding:10px"><button type="button" id="newClientBtn" style="width:100%;padding:16px;background:#475569;color:white;font-size:24px">+ NOWY UCZESTNIK</button></div>
 <div
 
 style="
@@ -386,7 +394,8 @@ display:flex;
 
 gap:10px;
 
-height:60vh;
+height:48vh;
+min-height:220px;
 
 "
 
@@ -603,7 +612,6 @@ color:#38bdf8;
 </div>
 
 
-<div style="padding:10px"><button type="button" id="newClientBtn" style="width:100%;padding:16px;background:#475569;color:white;font-size:24px">+ NOWY UCZESTNIK</button></div>
 <dialog id="clientDialog" style="width:90%;max-width:480px;border:0;border-radius:20px;padding:22px;color:#111827">
 <form id="clientForm" style="display:grid;gap:12px">
 <h2 style="margin:0">Nowy uczestnik</h2>
@@ -681,7 +689,7 @@ async function api(action,data={}){
  if(!r.ok) throw Error('HTTP '+r.status);
  const out=await r.json(); if(out.code==='AUTH'){key='';throw Error('Nieprawidłowy klucz');} return out;
 }
-function showAmountPicker(){ if(busy){status("Poczekaj na zakończenie operacji");return;}  $('amountModal').style.display='flex'; }
+function showAmountPicker(){  $('amountModal').style.display='flex'; }
 function hideAmountPicker(){ $('amountModal').style.display='none'; }
 function closeModalFromBackground(e){if(e.target.id==='amountModal')hideAmountPicker();}
 for(let i=1;i<=12;i++){const b=document.createElement('button');b.type='button';b.className='amountOption';b.textContent='+'+i;b.onclick=()=>{rechargeValue=i;$('amountButton').textContent='+'+i;hideAmountPicker();};$('amountGrid').append(b);}
@@ -694,15 +702,18 @@ async function start(){if(starting||busy)return;stop();starting=true;const g=gen
  }catch(e){stop();status('Kamera: '+e.name+' – '+e.message);}finally{starting=false;}}
 async function scan(t){if(!stream||busy||id)return;if(t-lastScan<120||v.readyState<2){frame=requestAnimationFrame(scan);return;}lastScan=t;
  try{c.width=v.videoWidth;c.height=v.videoHeight;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0);const im=x.getImageData(0,0,c.width,c.height);const qr=jsQR(im.data,im.width,im.height);if(qr){busy=true;const g=generation;try{const r=await api('preview',{raw:qr.data});if(g!==generation)return;if(r.ok){id=r.id;status('👤 '+r.name+' | ID '+r.id+' | 🎫 '+r.remain);return;}status(r.msg||'Nie znaleziono klienta');}finally{busy=false;}}}catch(e){status('Błąd: '+e.message);return;}if(stream&&!id)frame=requestAnimationFrame(scan);}
-async function operate(action){if(busy){status('Poczekaj na zakończenie operacji');return;}if(!id){status('Najpierw zeskanuj kod QR uczestnika');return;}if(action==='checkin'&&!cls.value){status('Wybierz zajęcia');return;}busy=true;const client=id;id='';try{const r=await api(action,{id:client,cls:cls.value,amount:rechargeValue});if(r.ok){status('🎫 '+r.before+' → '+r.after);if(r.count!==undefined)cnt.textContent='Dzisiaj weszło: '+r.count;$('beep').play().catch(()=>{});}else status(r.msg||'Operacja odrzucona');}catch(e){status('Nieznany wynik operacji. Sprawdź arkusz przed ponowieniem. '+e.message);stop();}finally{busy=false;if(stream)setTimeout(()=>{if(stream&&!id&&!busy)frame=requestAnimationFrame(scan);},1500);}}
+async function operate(action){if(busy){status('Poczekaj na zakończenie operacji');return;}if(!id){status('Najpierw zeskanuj kod QR uczestnika');return;}if(action==='checkin'&&!cls.value){status('Wybierz zajęcia');return;}busy=true;const client=id;status('Zapisywanie operacji dla ID '+client+'…');try{const r=await api(action,{id:client,cls:cls.value,amount:rechargeValue});if(r.ok){id='';tone(880);status('🎫 '+r.before+' → '+r.after);if(r.count!==undefined)cnt.textContent='Dzisiaj weszło: '+r.count;$('beep').play().catch(()=>{});}else {tone(220);status(r.msg||'Operacja odrzucona');}}catch(e){status('Nieznany wynik operacji. Sprawdź arkusz przed ponowieniem. '+e.message);stop();}finally{busy=false;if(stream)setTimeout(()=>{if(stream&&!id&&!busy)frame=requestAnimationFrame(scan);},1500);}}
 function checkin(){operate('checkin');}function recharge(){operate('recharge');}
-function openClient(){if(busy||starting)return;stop();$('clientForm').reset();$('clientWelcome').disabled=true;$('clientStatus').textContent='';$('clientSave').disabled=false;$('clientDialog').showModal();}
+function openClient(){if(busy||starting){status('Poczekaj na zakończenie operacji');return;}stop();$('clientForm').reset();$('clientWelcome').disabled=true;$('clientStatus').textContent='';$('clientSave').disabled=false;$('clientDialog').showModal();}
 function closeClient(){if(!busy)$('clientDialog').close();}
 $('clientEmail').addEventListener('input',()=>{$('clientWelcome').disabled=!$('clientEmail').value.trim();});
 $('clientDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('clientForm').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;$('clientSave').disabled=true;$('clientCancel').disabled=true;const s=$('clientStatus');s.textContent='Zapisywanie…';try{const r=await api('addClient',{first:$('clientFirst').value,last:$('clientLast').value,email:$('clientEmail').value,welcome:$('clientWelcome').checked&&!$('clientWelcome').disabled});if(!r.ok){s.textContent=r.msg||'Nie zapisano';$('clientSave').disabled=false;return;}s.textContent='Zapisano uczestnika. ID: '+r.id+'. '+(r.mail==='sent'?'Wysłano e-mail z QR.':r.mail==='error'?'Nie udało się wysłać e-maila. Uczestnik jest zapisany.':'Bez wysyłki e-maila.');status('Nowy uczestnik: ID '+r.id+' | 0 wejść');}catch(err){s.textContent='Nieznany wynik. Sprawdź KLIENCI przed ponowieniem. '+err.message;}finally{busy=false;$('clientCancel').disabled=false;}});
 window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden&&!busy)stop();});
 
+let audioCtx;
+function tone(freq=520){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=audioCtx||new AC();audioCtx.resume().catch(()=>{});const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=freq;g.gain.setValueAtTime(.07,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.13);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.14);}catch(e){}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;tone();b.classList.add('pressed');setTimeout(()=>b.classList.remove('pressed'),180);},true);
 $('startBtn').addEventListener('click',start);
 $('checkBtn').addEventListener('click',checkin);
 $('rech').addEventListener('click',recharge);
