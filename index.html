@@ -556,10 +556,14 @@ body{max-width:880px;margin:auto;padding:0 10px 6px}
 #load10 section::before{content:"";display:block;width:40px;height:40px;margin:0 auto 15px;border:5px solid #3a4b64;border-top-color:#6ce4ff;border-right-color:#6ce4ff;border-radius:50%;animation:spin10 .75s linear infinite}
 @keyframes spin10{to{transform:rotate(360deg)}}
 #load10 small{display:block;color:#a6ddff;margin-top:8px;font:500 15px/1.3 Arial,sans-serif}
+</style><style>
+#panel #back12{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);z-index:24;max-width:96%;width:max-content;height:auto;padding:10px 14px;background:#102039ed;color:#fff;border:1px solid #65cffa;font:700 14px/1.3 Arial;white-space:normal;margin:0}
+#back12[hidden]{display:none!important}
+#panel #rech:disabled,#panel #checkBtn:disabled{opacity:.63;white-space:normal;font-size:14px!important}
 </style></head>
 
 
-<body><div id="load10" hidden role="status" aria-live="polite"><section><span id="loadText10"></span><small id="loadTime10"></small></section></div><div id="version">KRYNICZNO FITNESS • R11 <button id="logout08" hidden style="background:#334155;color:white;padding:5px 10px">Odłącz</button></div>
+<body><div id="load10" hidden role="status" aria-live="polite"><section><span id="loadText10"></span><small id="loadTime10"></small></section></div><div id="version">KRYNICZNO FITNESS • R12 <button id="logout08" hidden style="background:#334155;color:white;padding:5px 10px">Odłącz</button></div>
 <dialog id="auth08" style="border:0;border-radius:20px;width:min(92%,370px);padding:22px;color:#0f172a">
 <form id="pair08" style="display:grid;gap:14px">
 <strong style="font-size:21px">Dodaj urządzenie</strong>
@@ -734,6 +738,7 @@ background:black;
 >
 
 </video>
+<button type="button" id="back12" hidden></button>
 <button type="button" id="file09" style="position:absolute;top:7px;right:7px;z-index:23;padding:7px 10px;background:#0f172ae6;color:white;font-size:13px;width:auto;height:auto">QR z pliku</button>
 <div id="alternate" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;z-index:25;background:#0f172a;padding:6px;overflow:auto">
 <button type="button" id="manualPlay" style="background:#0369a1;color:white;font-size:15px;padding:12px;width:100%">WŁĄCZ OBRAZ</button>
@@ -1020,7 +1025,7 @@ $('logout08').onclick=async()=>{
  catch(e){panelStatus('Sprawdź połączenie i stan autoryzacji.');}finally{busy=false;}
 };
 init08();
-function showAmountPicker(){clearTimeout(restart09);  $('amountModal').style.display='flex'; }
+function showAmountPicker(){if(busy)return;if(!id){panelStatus('Najpierw zeskanuj QR lub wróć do poprzedniego ID.');return;}clearTimeout(restart09);  $('amountModal').style.display='flex'; }
 function hideAmountPicker(){
  const wasOpen=$('amountModal').style.display==='flex';
  $('amountModal').style.display='none';
@@ -1108,7 +1113,7 @@ picture.onchange=async()=>{
 
 function releaseTracks(s){if(s)s.getTracks().forEach(t=>t.stop());}
 function stopCamera(){
-  hideLoading("preview:"+scanGeneration);hideLoading("photo:"+cameraEpoch);resetSelection(); cameraEpoch++; scanGeneration++; cameraStarting=false; scanning=false; id="";
+  lastClient12='';back12.hidden=true;hideLoading("preview:"+scanGeneration);hideLoading("photo:"+cameraEpoch);resetSelection(); cameraEpoch++; scanGeneration++; cameraStarting=false; scanning=false; id="";
   clearTimeout(recoveryTimer); clearTimeout(startupTimer); clearInterval(watchdog);
   clearTimeout(previewTimer); cancelAnimationFrame(scanFrame); scanFrame=0;
   if(frameCallback!=null && v.cancelVideoFrameCallback)v.cancelVideoFrameCallback(frameCallback);
@@ -1242,7 +1247,37 @@ function decode09(src,W,H,i){
  }
  return jsQR(pixels.data,a,b,{inversionAttempts:'attemptBoth'});
 }
-let previous11='';
+let previous11='',lastSeen12=0,heldSince12=0,lastClient12='';
+const waits12=new Map(),entries12=new Set(),back12=$('back12'),check12=$('checkBtn');
+const checkLabel12=check12.innerHTML,rechargeLabel12=rech.innerHTML;
+const day12=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw'});
+function key12(client,lesson){return JSON.stringify([day12.format(new Date()),client,lesson]);}
+function left12(client){return Math.max(0,Math.ceil(((waits12.get(client)||0)-Date.now())/1000));}
+function render12(){
+ const canReturn=!!(lastClient12&&!id&&scanning&&stream&&!busy&&!formOpen);
+ back12.hidden=!canReturn;
+ if(canReturn){
+   const seconds=left12(lastClient12);
+   const title='Wróć do ID '+lastClient12+(seconds?' · Doładuj za '+seconds+' s':'');
+   if(back12.textContent!==title)back12.textContent=title;
+ }
+ if(busy)return;
+ const checked=!!(id&&cls.value&&entries12.has(key12(id,cls.value)));
+ const wait=id?left12(id):0;
+ check12.disabled=checked;rech.disabled=wait>0;
+ const a=checked?'✓ ODBITE':checkLabel12,b=wait?'DOŁADUJ<br>za '+wait+' s':rechargeLabel12;
+ if(check12.innerHTML!==a)check12.innerHTML=a;
+ if(rech.innerHTML!==b)rech.innerHTML=b;
+}
+setInterval(render12,250);
+cls.addEventListener('change',render12);
+back12.onclick=()=>{
+ if(!lastClient12||id||!scanning||busy||formOpen||!stream)return;
+ const raw=lastClient12;
+ clearTimeout(restart09);cancelAnimationFrame(scanFrame);
+ previewQr({data:raw});
+};
+
 function armNext11(delay){
  clearTimeout(restart09);
  const gen=scanGeneration;
@@ -1263,7 +1298,7 @@ function resetSelection(){
 function next09(){
  if(busy)return;
  if(!id){previous11='';start();return;}
- previous11=id;
+ previous11=id;lastClient12=id;heldSince12=lastSeen12=performance.now();
  rechargeValue=1;$('amountButton').textContent='+1';
  if(!stream){
    ++scanGeneration;resetSelection();
@@ -1271,7 +1306,7 @@ function next09(){
    else {alternatives();panelStatus('Wybierz następny kod QR.');}
    return;
  }
- ++scanGeneration;resetSelection();scanning=true;panelStatus('Zeskanuj QR kolejnego uczestnika');queueScan();
+ ++scanGeneration;resetSelection();scanning=true;panelStatus('Zeskanuj QR kolejnego uczestnika');render12();queueScan();
 }
 async function scan(t){
  if(!stream||id||!scanning||formOpen)return;
@@ -1290,9 +1325,10 @@ async function scan(t){
  if(gen!==scanGeneration||!scanning||!stream)return;
  if(qr?.data){
    const code=parse11(qr)?.[1];
-   if(previous11&&code===previous11){
+   if(previous11&&code===previous11&&t-lastSeen12<1900&&t-heldSince12<60000){
+     lastSeen12=t;
      scanStarted=t;
-     panelStatus('Pokaż kolejny QR. Ten sam kod? Naciśnij START.');
+     panelStatus('Pokaż kolejny QR lub wybierz „Wróć do ID”.');
      queueScan();return;
    }
    previewQr(qr);return;
@@ -1307,7 +1343,7 @@ function parse11(qr){
 async function previewQr(qr){
  const gen=++scanGeneration;
  scanning=false;
- const match=parse11(qr);
+ const match=parse11(qr);lastClient12='';back12.hidden=true;hideAmountPicker();
  try{
    if(match){tone(770);panelStatus('QR • ID '+match[1]+' · Pobieram dane…');}
    const r=match?await api('preview',{raw:match[1]}):{msg:'Nieprawidłowy kod uczestnika'};
@@ -1315,7 +1351,7 @@ async function previewQr(qr){
    if(match&&r.ok&&String(r.id)===match[1]){
      previous11='';id=String(r.id);person=r.name+' · ID '+id;
      $('startBtn').textContent='📷 NASTĘPNY SKAN';
-     panelStatus(person+' · Wejścia: '+r.remain);armNext11(12000);return;
+     render12();panelStatus(person+' · Wejścia: '+r.remain);armNext11(12000);return;
    }
    panelStatus(r.msg||'Nie znaleziono uczestnika');
  }catch(e){if(gen===scanGeneration){stop();panelStatus(e.message+' · Naciśnij START.');}return;}
@@ -1323,20 +1359,25 @@ async function previewQr(qr){
 }
 async function operate(action){
  if(busy)return;
- if(!id){if(scanning||!stream)panelStatus('Najpierw zeskanuj QR');return;}
+ if(!id){if(scanning||!stream)panelStatus(lastClient12?'Wybierz „Wróć do ID” lub zeskanuj kolejny QR.':'Najpierw zeskanuj QR');return;}
  const check=action==='checkin';
  if(check&&!cls.value){extend11();panelStatus(person+' · Wybierz zajęcia');return;}
  clearTimeout(restart09);
  busy=true;
- const gen=scanGeneration,client=id,label=person;
+ const gen=scanGeneration,client=id,label=person,lesson=cls.value.trim(),amount=rechargeValue;
+ const key=key12(client,lesson),started=Date.now();
  const controls=['startBtn','newClientBtn','checkBtn','rech','amountButton','cls','file09'].map($);
  controls.forEach(b=>b.disabled=true);
  panelStatus(label+' · Zapisuję '+(check?'wejście':'+'+rechargeValue)+'…');
  try{
-   const r=await api(action,{id:client,cls:cls.value,amount:rechargeValue});
+   const r=await api(action,{id:client,cls:lesson,amount});
+   if(check&&(r.ok||/JUŻ ODBITE/i.test(r.msg||'')))entries12.add(key);
+   if(!check&&r.ok)waits12.set(client,started+60000);
+   if(!check&&!r.ok&&Number(r.retryAfter)>0)waits12.set(client,Date.now()+1000*Number(r.retryAfter));
+
    if(!r.ok){
      tone(220);panelStatus(label+' · '+(r.msg||'Operacja odrzucona'));
-     if(gen===scanGeneration)armNext11(3500);
+     if(gen===scanGeneration)armNext11(r.retryAfter?3500:6000);
      return;
    }
    tone(880);panelStatus(label+' · '+(check?'CHECK':'Doładowanie')+' ✓ '+r.before+' → '+r.after+(r.mail==='error'?' · Błąd e-maila':''));
@@ -1344,7 +1385,7 @@ async function operate(action){
    if(!check){rechargeValue=1;$('amountButton').textContent='+1';}
    if(gen===scanGeneration)armNext11(1600);
  }catch(e){stop();panelStatus('Nieznany wynik dla ID '+client+'. Sprawdź arkusz przed ponowieniem. '+e.message);}
- finally{busy=false;controls.forEach(b=>b.disabled=false);if(!stream)resumeCamera();}
+ finally{busy=false;controls.forEach(b=>b.disabled=false);render12();if(!stream)resumeCamera();}
 }
 function checkin(){operate('checkin');}function recharge(){operate('recharge');}
 function openClient(){if(busy){panelStatus('Poczekaj na zakończenie operacji');return;}formOpen=true;stopCamera();$('clientForm').reset();$('clientWelcome').disabled=true;$('clientStatus').textContent='';$('clientSave').disabled=false;$('clientDialog').showModal();}
