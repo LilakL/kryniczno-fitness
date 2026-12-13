@@ -508,7 +508,7 @@ button:active,button.pressed {transform:scale(.94);filter:brightness(1.25);}
 </head>
 
 
-<body><div id="version">KRYNICZNO FITNESS • R05</div>
+<body><div id="version">KRYNICZNO FITNESS • R06</div>
 
 
 <audio
@@ -684,6 +684,12 @@ background:black;
 >
 
 </video>
+<div id="alternate" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;z-index:25;background:#0f172a;padding:6px;overflow:auto">
+<button type="button" id="manualPlay" style="background:#0369a1;color:white;font-size:15px;padding:12px;width:100%">WŁĄCZ OBRAZ</button>
+<button type="button" id="takeQR" style="background:#0f766e;color:white;font-size:15px;padding:12px;width:100%">ZRÓB ZDJĘCIE QR</button>
+<button type="button" id="pickQR" style="background:#475569;color:white;font-size:15px;padding:12px;width:100%">QR Z PLIKU</button>
+<input hidden id="qrPicture" type="file" accept="image/*" style="display:none">
+</div>
 
 
 <canvas
@@ -913,6 +919,60 @@ function queueScan(){cancelAnimationFrame(scanFrame);scanFrame=requestAnimationF
 function stop(){cameraWanted=false;stopCamera();}
 let cameraStarting=false, cameraWanted=false, cameraEpoch=0, recoveryAttempts=0;
 let recoveryTimer, startupTimer, watchdog, previewTimer, frameCallback;
+
+const alternate=document.getElementById("alternate"), manualPlay=document.getElementById("manualPlay"), picture=document.getElementById("qrPicture");
+function alternatives(play=false){
+  manualPlay.style.display=play?"block":"none";
+  alternate.style.display="flex";
+}
+function denied(epoch){
+  if(epoch!==cameraEpoch)return;
+  cameraWanted=false; stopCamera(); alternatives();
+  const current=cameraEpoch;
+  let policy=null;
+  try{policy=(document.permissionsPolicy||document.featurePolicy)?.allowsFeature("camera");}catch(e){}
+  if(policy===false){
+    res.textContent=window.top!==window.self?"K1 · Ramka blokuje aparat. Otwórz panel GitHub Pages bezpośrednio lub zrób zdjęcie QR.":"K1 · Polityka strony blokuje aparat. Użyj zdjęcia QR.";
+    return;
+  }
+  res.textContent="K2 · Przeglądarka odmówiła dostępu do aparatu. Sprawdź uprawnienia strony i aplikacji.";
+  try{navigator.permissions.query({name:"camera"}).then(p=>{
+    if(current!==cameraEpoch)return;
+    if(p.state==="denied")res.textContent="K3 · Dostęp odrzucony. Zresetuj uprawnienia tej witryny i sprawdź aparat w ustawieniach Androida.";
+    else if(p.state==="granted")res.textContent="K4 · Witryna ma zgodę. Sprawdź dostęp przeglądarki do aparatu w Androidzie i otwórz link w zwykłej karcie.";
+  }).catch(()=>{});}catch(e){}
+}
+function choosePicture(capture){
+  if(busy||formOpen)return;
+  cameraWanted=false; stopCamera(); alternatives();
+  res.textContent="Wybierz zdjęcie z jednym kodem QR.";
+  picture.value="";
+  if(capture)picture.setAttribute("capture","environment");else picture.removeAttribute("capture");
+  picture.click();
+}
+document.getElementById("takeQR").onclick=()=>choosePicture(true);
+document.getElementById("pickQR").onclick=()=>choosePicture(false);
+picture.onchange=async()=>{
+  const file=picture.files[0];
+  if(!file||busy||formOpen||cameraWanted)return;
+  stopCamera();
+  const epoch=cameraEpoch;
+  res.textContent="Odczytuję zdjęcie…";
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    if(epoch!==cameraEpoch||busy||formOpen)return;
+    const scale=Math.min(1,1400/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=document.createElement("canvas");
+    const w=canvas.width=Math.max(1,Math.round(img.naturalWidth*scale)), h=canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0,w,h);
+    const qr=jsQR(ctx.getImageData(0,0,w,h).data,w,h);
+    if(!qr){res.textContent="Nie odczytano QR. Zrób ostre zdjęcie z bliższej odległości.";return;}
+    previewQr(qr);
+  }catch(e){if(epoch===cameraEpoch)res.textContent="Nie udało się odczytać zdjęcia. Spróbuj ponownie.";}
+  finally{URL.revokeObjectURL(url);picture.value="";}
+};
+
 function releaseTracks(s){if(s)s.getTracks().forEach(t=>t.stop());}
 function stopCamera(){
   cameraEpoch++; scanGeneration++; cameraStarting=false; scanning=false; id="";
@@ -955,13 +1015,13 @@ window.addEventListener("pageshow",resumeCamera);
 
 async function start(retry=false){
   if(busy||formOpen||document.hidden)return;
-  stopCamera(); cameraWanted=true; cameraStarting=true;
+  stopCamera(); alternate.style.display="none"; cameraWanted=true; cameraStarting=true;
   if(retry!==true)recoveryAttempts=0;
   const epoch=cameraEpoch;
   const fail=(msg,again)=>cameraFailure(epoch,msg,again);
   res.textContent="Uruchamianie kamery…";
   showLoading("camera",res.textContent,"kfStart");
-  if(!navigator.mediaDevices?.getUserMedia)return fail("Brak dostępu do kamery. Otwórz stronę przez HTTPS.",false);
+  if(!navigator.mediaDevices?.getUserMedia){fail("K0 · Otwórz stronę przez HTTPS.",false);alternatives();return;}
   if(typeof jsQR!=="function")return fail("Brak czytnika QR. Odśwież stronę.",false);
   startupTimer=setTimeout(()=>fail("Kamera nie odpowiedziała w ciągu 10 s."),10000);
   try{
@@ -983,6 +1043,7 @@ async function start(retry=false){
       if(v.readyState>=2 && v.videoWidth && v.videoHeight && !v.paused && !track.muted){
         lastFrame=performance.now();
         if(first){
+          alternate.style.display="none";
           first=false; clearTimeout(startupTimer); cameraStarting=false; hideLoading("camera");
           res.textContent="Kamera aktywna – zeskanuj kod QR";
           scanning=true; queueScan();
@@ -1001,11 +1062,23 @@ async function start(retry=false){
       if(!callbacks && v.currentTime!==lastTime){lastTime=v.currentTime;observe();}
       if(!first && performance.now()-lastFrame>4000)fail("Obraz kamery zatrzymał się.");
     },400);
-    await v.play();
+    try{await v.play();}
+    catch(playError){
+      if(epoch!==cameraEpoch || !first)return;
+      if(playError.name!=="NotAllowedError")return fail("Błąd odtwarzania obrazu.");
+      clearTimeout(startupTimer);cameraStarting=false;hideLoading("camera");
+      alternatives(true);res.textContent="K5 · Kamera dostępna. Dotknij WŁĄCZ OBRAZ.";
+      manualPlay.onclick=()=>{
+        if(epoch!==cameraEpoch)return;
+        alternate.style.display="none";
+        startupTimer=setTimeout(()=>fail("Brak obrazu."),5000);
+        v.play().catch(()=>{if(epoch===cameraEpoch && first){fail("K5 · Odtwarzanie zablokowane.",false);alternatives();}});
+      };
+    }
   }catch(e){
     if(epoch!==cameraEpoch)return;
     if(["NotAllowedError","SecurityError"].includes(e.name))
-      return fail("Dostęp zablokowany. Sprawdź zgodę na aparat w ustawieniach witryny.",false);
+      return denied(epoch);
     if(e.name==="NotFoundError")return fail("Nie wykryto aparatu.",false);
     fail("Błąd kamery ("+e.name+").");
   }
@@ -1027,6 +1100,9 @@ async function scan(t){
  let qr;
  try{qr=readQr();}catch(e){cameraFailure(cameraEpoch,"Błąd odczytu obrazu.");return;}
  if(!qr){queueScan();return;}
+ previewQr(qr);
+}
+async function previewQr(qr){
  const gen=++scanGeneration;
  scanning=false;
  status("Pobieranie danych uczestnika…");
@@ -1043,7 +1119,7 @@ async function scan(t){
  }catch(e){if(gen===scanGeneration){stop();status(e.message+" – naciśnij START.");}}
  finally{if(gen===scanGeneration)clearTimeout(previewTimer);}
 }
-async function operate(action){if(busy){status('Poczekaj na zakończenie operacji');return;}if(!id){status('Najpierw zeskanuj kod QR uczestnika');return;}if(action==='checkin'&&!cls.value){status('Wybierz zajęcia');return;}busy=true;const client=id;status('Zapisywanie operacji dla ID '+client+'…');try{const r=await api(action,{id:client,cls:cls.value,amount:rechargeValue});if(r.ok){id='';tone(880);status('🎫 '+r.before+' → '+r.after);if(r.count!==undefined)cnt.textContent='Dzisiaj weszło: '+r.count;$('beep').play().catch(()=>{});}else {tone(220);status(r.msg||'Operacja odrzucona');}}catch(e){status('Nieznany wynik operacji. Sprawdź arkusz przed ponowieniem. '+e.message);stop();}finally{busy=false;if(!stream)resumeCamera();else {const gen=scanGeneration;setTimeout(()=>{if(gen===scanGeneration&&stream&&!id&&!busy){scanning=true;queueScan();}},1500);}}}
+async function operate(action){if(busy){status('Poczekaj na zakończenie operacji');return;}if(!id){status('Najpierw zeskanuj kod QR uczestnika');return;}if(action==='checkin'&&!cls.value){status('Wybierz zajęcia');return;}busy=true;const client=id;status('Zapisywanie operacji dla ID '+client+'…');try{const r=await api(action,{id:client,cls:cls.value,amount:rechargeValue});if(r.ok){id='';tone(880);status('🎫 '+r.before+' → '+r.after);if(r.count!==undefined)cnt.textContent='Dzisiaj weszło: '+r.count;$('beep').play().catch(()=>{});}else {tone(220);status(r.msg||'Operacja odrzucona');}}catch(e){status('Nieznany wynik operacji. Sprawdź arkusz przed ponowieniem. '+e.message);stop();}finally{busy=false;if(!stream){if(!cameraWanted)id="";resumeCamera();}else {const gen=scanGeneration;setTimeout(()=>{if(gen===scanGeneration&&stream&&!id&&!busy){scanning=true;queueScan();}},1500);}}}
 function checkin(){operate('checkin');}function recharge(){operate('recharge');}
 function openClient(){if(busy){status('Poczekaj na zakończenie operacji');return;}formOpen=true;stopCamera();$('clientForm').reset();$('clientWelcome').disabled=true;$('clientStatus').textContent='';$('clientSave').disabled=false;$('clientDialog').showModal();}
 $('clientDialog').addEventListener('close',()=>{formOpen=false;resumeCamera();});
